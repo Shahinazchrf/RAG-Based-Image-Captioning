@@ -1,0 +1,41 @@
+{
+  "split": "knowledge_base",
+  "indices": [
+    {
+      "index": "images",
+      "index_type": "IndexFlatIP",
+      "vectors": 10000,
+      "dim": 512,
+      "samples": 200,
+      "top_k": 5,
+      "exact_topk_set_match_rate": 1.0,
+      "threshold": 0.95,
+      "pass": true,
+      "note": "Threshold 0.95 accommodates float32 tie-breaking among identical vectors."
+    },
+    {
+      "index": "captions",
+      "index_type": "IndexFlatIP",
+      "vectors": 50028,
+      "dim": 512,
+      "samples": 200,
+      "top_k": 5,
+      "exact_topk_set_match_rate": 0.98,
+      "threshold": 0.95,
+      "pass": true,
+      "note": "Threshold 0.95 accommodates float32 tie-breaking among identical vectors."
+    },
+    {
+      "index": "joint",
+      "index_type": "IndexFlatIP",
+      "vectors": 60028,
+      "dim": 512,
+      "samples": 200,
+      "top_k": 5,
+      "exact_topk_set_match_rate": 0.97,
+      "threshold": 0.95,
+      "pass": true,
+      "note": "Threshold 0.95 accommodates float32 tie-breaking among identical vectors."
+    }
+  ]
+}

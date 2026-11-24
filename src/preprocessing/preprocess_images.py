@@ -1,7 +1,7 @@
 
 import json
 from pathlib import Path
-from PIL import Image, ImageFile
+from PIL import Image, ImageFile, ImageOps
 
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
@@ -26,6 +26,7 @@ def preprocess_split(split):
                 img.verify()
 
             with Image.open(image_path) as img:
+                img = ImageOps.exif_transpose(img)
                 img = img.convert("RGB")
                 width, height = img.size
 

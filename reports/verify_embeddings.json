@@ -1,0 +1,17 @@
+{
+  "split": "knowledge_base",
+  "samples": 500,
+  "images": 10000,
+  "captions": 50028,
+  "dimension": 512,
+  "test_1_matched_caption_beats_other_image_caption": 0.998,
+  "test_1_mean_cos_matched": 0.3043,
+  "test_1_mean_cos_other_caption": 0.1524,
+  "test_1_mean_gap": 0.1519,
+  "test_1_threshold": 0.8,
+  "test_1_pass": true,
+  "test_2_self_caption_topk_hit_rate": 0.554,
+  "test_2_k": 10,
+  "test_2_threshold": 0.5,
+  "test_2_pass": true
+}

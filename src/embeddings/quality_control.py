@@ -36,7 +36,7 @@ from .config import (
     relative_to_project,
     resolve_project_path,
 )
-from .data import read_json, read_jsonl
+from .data import clean_caption, read_json, read_jsonl
 from .encoder import ClipEncoder
 
 
@@ -182,7 +182,7 @@ def check_metadata(
         distribution[key] = distribution.get(key, 0) + 1
 
     normalized_captions = [
-        " ".join(str(record.get("caption", "")).lower().split())
+        clean_caption(record.get("caption", ""))
         for record in caption_meta
     ]
     duplicate_captions = len(normalized_captions) - len(set(normalized_captions))
@@ -391,6 +391,77 @@ def evaluate_image_to_text(
     return _summarize_ranks(ranks, ks)
 
 
+def evaluate_test_to_kb(
+    kb_image_embeddings: np.ndarray,
+    kb_image_meta: list[dict],
+    kb_caption_embeddings: np.ndarray,
+    kb_caption_meta: list[dict],
+    test_caption_embeddings: np.ndarray,
+    test_caption_meta: list[dict],
+    *,
+    ks: list[int],
+    max_queries: int,
+    seed: int = DEFAULT_SEED,
+) -> dict:
+    """Text (test caption) -> Knowledge Base captions.
+
+    Query   : a caption from the TEST split
+    Gallery : the KNOWLEDGE BASE caption index
+    Ground truth : the KB caption with the highest word-overlap (Jaccard) with
+                   the query text. This is a *proxy* ground truth because test
+                   images/captions are not part of the KB.
+    """
+    from collections import Counter
+
+    index = _flat_index(kb_caption_embeddings)
+    max_k = min(max(ks), index.ntotal)
+    query_ids = _sample_indices(len(test_caption_meta), max_queries, seed)
+    if not query_ids:
+        return {"n_queries": 0}
+
+    queries = np.ascontiguousarray(
+        test_caption_embeddings[query_ids], dtype=np.float32
+    )
+    _, ids = index.search(queries, max_k)
+
+    def tokens(text: str) -> Counter:
+        return Counter(clean_caption(text).split())
+
+    kb_token_sets = [tokens(rec.get("caption", "")) for rec in kb_caption_meta]
+
+    ranks: list[int | None] = []
+    for row, query_id in enumerate(query_ids):
+        query_tokens = tokens(test_caption_meta[query_id].get("caption", ""))
+        best_score = -1.0
+        best_kb_rows: set[int] = set()
+        # Find the KB caption(s) with maximum Jaccard similarity to the query.
+        for kb_row, kb_tokens in enumerate(kb_token_sets):
+            union = set(query_tokens) | set(kb_tokens)
+            if not union:
+                continue
+            inter = sum((query_tokens & kb_tokens).values())
+            union_size = sum(
+                max(query_tokens.get(t, 0), kb_tokens.get(t, 0)) for t in union
+            )
+            jaccard = inter / union_size if union_size else 0.0
+            if jaccard > best_score:
+                best_score = jaccard
+                best_kb_rows = {kb_row}
+            elif jaccard == best_score:
+                best_kb_rows.add(kb_row)
+
+        rank = None
+        for position, vector_id in enumerate(ids[row], start=1):
+            if vector_id < 0:
+                continue
+            if int(vector_id) in best_kb_rows:
+                rank = position
+                break
+        ranks.append(rank)
+
+    return _summarize_ranks(ranks, ks)
+
+
 # ---------------------------------------------------------------------------
 # Latency
 # ---------------------------------------------------------------------------
@@ -513,11 +584,11 @@ def _verdict(metrics: dict, min_recall1_heldout: float, min_recall1_kb: float) -
             failures.append(f"{key} index: wrong dimension")
 
     heldout = metrics.get("retrieval", {}).get("heldout")
-    if heldout:
-        recall1 = heldout["text_to_image"].get("recall@1")
+    if heldout and "text_to_kb" in heldout:
+        recall1 = heldout["text_to_kb"].get("recall@1")
         if recall1 is not None and recall1 < min_recall1_heldout:
             warnings.append(
-                f"held-out text->image Recall@1={recall1:.3f} "
+                f"held-out text->KB Recall@1={recall1:.3f} "
                 f"< threshold {min_recall1_heldout:.3f}"
             )
     kb = metrics.get("retrieval", {}).get("knowledge_base")
@@ -695,8 +766,9 @@ def build_report(metrics: dict) -> str:
     add("")
     retrieval = metrics.get("retrieval", {})
     for label, key in (
-        ("Held-out evaluation split", "heldout"),
         ("Knowledge Base self-retrieval", "knowledge_base"),
+        ("Test-set self-retrieval (encoder sanity check, NOT RAG)", "test_self_retrieval"),
+        ("Held-out RAG retrieval: TEST captions -> KNOWLEDGE BASE", "heldout"),
     ):
         block = retrieval.get(key)
         if not block:
@@ -708,14 +780,17 @@ def build_report(metrics: dict) -> str:
 
         add(f"### {label}")
         add("")
-        rows = []
-        for direction, name in (
-            ("text_to_image", "Text -> image"),
-            ("image_to_text", "Image -> text"),
-        ):
-            result = block[direction]
+        if key == "heldout":
+            add("> This is the **real RAG retrieval** measurement: queries are "
+                f"**{block.get('split', 'eval')}** captions and the gallery is the "
+                f"**{block.get('gallery', 'knowledge_base')}** caption index. "
+                "Ground truth is the KB caption with the highest word-overlap (Jaccard) "
+                "with the query text.")
+            add("")
+            rows = []
+            result = block["text_to_kb"]
             rows.append([
-                name,
+                "Text -> KB captions",
                 result.get("n_queries"),
                 result.get("recall@1"),
                 result.get("recall@5"),
@@ -723,11 +798,32 @@ def build_report(metrics: dict) -> str:
                 result.get("mrr"),
                 result.get("median_rank"),
             ])
-        add(_table(
-            ["Direction", "Queries", "R@1", "R@5", "R@10", "MRR", "Median rank"],
-            rows,
-        ))
-        add("")
+            add(_table(
+                ["Direction", "Queries", "R@1", "R@5", "R@10", "MRR", "Median rank"],
+                rows,
+            ))
+            add("")
+        else:
+            rows = []
+            for direction, name in (
+                ("text_to_image", "Text -> image"),
+                ("image_to_text", "Image -> text"),
+            ):
+                result = block[direction]
+                rows.append([
+                    name,
+                    result.get("n_queries"),
+                    result.get("recall@1"),
+                    result.get("recall@5"),
+                    result.get("recall@10"),
+                    result.get("mrr"),
+                    result.get("median_rank"),
+                ])
+            add(_table(
+                ["Direction", "Queries", "R@1", "R@5", "R@10", "MRR", "Median rank"],
+                rows,
+            ))
+            add("")
 
     add("## 6. Performance")
     add("")
@@ -936,7 +1032,10 @@ def run_quality_control(
         else:
             eval_images = len(evaluation["image_meta"])
             eval_captions = len(evaluation["caption_meta"])
-            retrieval["heldout"] = {
+
+            # (A) Test-set self retrieval — kept as an encoder-quality check,
+            #     clearly labelled so it is NOT confused with RAG retrieval.
+            retrieval["test_self_retrieval"] = {
                 "split": eval_split,
                 "text_to_image": evaluate_text_to_image(
                     evaluation["image_embeddings"],
@@ -950,6 +1049,24 @@ def run_quality_control(
                 "image_to_text": evaluate_image_to_text(
                     evaluation["image_embeddings"],
                     evaluation["image_meta"],
+                    evaluation["caption_embeddings"],
+                    evaluation["caption_meta"],
+                    ks=ks,
+                    max_queries=max_queries,
+                    seed=seed,
+                ),
+            }
+
+            # (B) REAL held-out retrieval: query TEST captions against
+            #     the KNOWLEDGE BASE caption index.
+            retrieval["heldout"] = {
+                "split": eval_split,
+                "gallery": kb_split,
+                "text_to_kb": evaluate_test_to_kb(
+                    kb["image_embeddings"],
+                    kb["image_meta"],
+                    kb["caption_embeddings"],
+                    kb["caption_meta"],
                     evaluation["caption_embeddings"],
                     evaluation["caption_meta"],
                     ks=ks,

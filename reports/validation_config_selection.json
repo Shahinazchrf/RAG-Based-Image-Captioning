@@ -1,0 +1,67 @@
+{
+  "selection_criterion": {
+    "coverage_weight": 0.5,
+    "retrieval_weight": 0.5,
+    "coverage_metric": "average fraction of the three enrichment fields (attributes, relationships, context) populated per record, normalized to [0, 1]; zero for configs that declare no enrichment",
+    "retrieval_metric": "caption -> image Recall@1 on validation split",
+    "tie_break": "more enabled enrichment fields wins on exact ties",
+    "seed": 42
+  },
+  "validation_split": {
+    "records": 100,
+    "retrieval_queries": 100,
+    "retrieval_recall1_shared_baseline": 0.8
+  },
+  "candidates": [
+    {
+      "name": "A_baseline",
+      "description": "No caption cleaning, no attribute/relationship/context enrichment.",
+      "use_cleaned_captions": false,
+      "use_attributes": false,
+      "use_relationships": false,
+      "use_context": false,
+      "coverage_score": 0.0,
+      "retrieval_recall1": 0.0,
+      "combined_score": 0.0,
+      "field_count": 0
+    },
+    {
+      "name": "B_cleaning_only",
+      "description": "Caption cleaning ON; no enrichment.",
+      "use_cleaned_captions": true,
+      "use_attributes": false,
+      "use_relationships": false,
+      "use_context": false,
+      "coverage_score": 0.0,
+      "retrieval_recall1": 0.8,
+      "combined_score": 0.4,
+      "field_count": 0
+    },
+    {
+      "name": "C_cleaning_plus_relations",
+      "description": "Caption cleaning + relationships + context; no attributes.",
+      "use_cleaned_captions": true,
+      "use_attributes": false,
+      "use_relationships": true,
+      "use_context": true,
+      "coverage_score": 0.82,
+      "retrieval_recall1": 0.8,
+      "combined_score": 0.81,
+      "field_count": 2
+    },
+    {
+      "name": "D_full_enrichment",
+      "description": "Caption cleaning + attributes + relationships + context.",
+      "use_cleaned_captions": true,
+      "use_attributes": true,
+      "use_relationships": true,
+      "use_context": true,
+      "coverage_score": 0.82,
+      "retrieval_recall1": 0.8,
+      "combined_score": 0.81,
+      "field_count": 3
+    }
+  ],
+  "selected": "D_full_enrichment",
+  "rationale": "Config 'D_full_enrichment' achieved the highest combined score (0.8100) with coverage 0.8200 (average enrichment information per record), retrieval R@1 0.8000, and 3 enabled enrichment fields."
+}

@@ -17,10 +17,33 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Iterable
+import re
+import unicodedata
 
 from PIL import Image
 
 from .config import DEFAULT_SEED, SPLITS
+
+def clean_caption(text: str) -> str:
+    """Normalize a COCO caption before indexing / embedding.
+
+    Steps:
+      1. Unicode normalization (fix smart quotes, BOM, etc.)
+      2. Curly quotes/apostrophes -> straight ASCII
+      3. Lowercase
+      4. Collapse whitespace
+      5. Remove non-alphanumeric characters except apostrophes and spaces
+      6. Collapse whitespace again
+      7. Trim
+    """
+    text = unicodedata.normalize("NFKC", str(text))
+    text = text.replace("\u2019", "'").replace("\u2018", "'")
+    text = text.replace("\u201c", '"').replace("\u201d", '"')
+    text = text.lower()
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"[^a-z0-9'\s]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
 
 LFS_MARKER = b"git-lfs.github.com/spec/v1"
 USER_AGENT = "RAG-Image-Captioning/1.0 (dataset preparation)"
@@ -248,7 +271,7 @@ def caption_records(split_data: dict) -> list[dict]:
                     "file_name": image["file_name"],
                     "path": str((images_dir / image["file_name"]).resolve()),
                     "split": split,
-                    "caption": str(annotation["caption"]).strip(),
+                    "caption": clean_caption(annotation["caption"]),
                 }
             )
             vector_id += 1

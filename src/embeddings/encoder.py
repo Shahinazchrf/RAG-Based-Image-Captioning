@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .config import DEFAULT_BATCH_SIZE, DEFAULT_MODEL
 
@@ -150,6 +150,7 @@ class ClipEncoder:
             images = []
             for path in batch:
                 with Image.open(path) as image:
+                    image = ImageOps.exif_transpose(image)   
                     images.append(image.convert("RGB"))
 
             inputs = self._processor(images=images, return_tensors="pt")

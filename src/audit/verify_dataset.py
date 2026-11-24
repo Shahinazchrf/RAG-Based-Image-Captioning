@@ -11,7 +11,7 @@ SPLITS = ["knowledge_base", "validation", "test"]
 expected_counts = {
     "knowledge_base": 10000,
     "validation": 100,
-    "test": 100
+    "test": 1000
 }
 
 all_split_ids = {}
